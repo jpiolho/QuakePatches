@@ -1,7 +1,7 @@
 {
   "id": "engine_bugFixes",
   "name": "Engine bug fixes",
-  "description": "Fixes engine bugs that break mod content: removes the 'skin taller than 480' error, fixes a crash on models with long triangle strips, removes 'skinnum out of range' console spam and stops the demo loop when a demo is missing so maps can load, and truncates over-long entity/script tokens instead of corrupting memory. [!Patch developed using LLM!]",
+  "description": "Fixes engine bugs that crash or break mods: QuakeC errors, tall skins and complex models, very long entity text, missing demos, and 'Bad surface extents' errors and broken lighting on big maps. Also removes the 'skinnum out of range' console spam. [!Patch developed using LLM!]",
   "patches": [
     {
       // Mod_LoadAliasModel - Remove skin height limit
@@ -205,13 +205,144 @@
           "bytes": "c8"
         }
       ]
+    },
+    {
+      // SV_DropClient - Skip ClientDisconnect when the server's entities are already cleared, so QuakeC errors don't crash
+      "id": "drop_client_cleared_server",
+      "pattern": [
+        "48 85 d2",
+        "74 4f",
+        "40 38 70 01",
+        "74 49",
+        "48 8b 0d bd 01 4e 01",
+        "2b 15 c7 c6 4f 01",
+        "8b 59 70",
+        "89 51 70",
+        "8b 89 64 01 00 00"
+      ],
+      "replacements": [
+        {
+          "index": 0,
+          "bytes": "40 38 70 01 74 4e 48 8b 0d d2 c6 4f 01 e3 45 2b d1 48 8b 0d b7 01 4e 01"
+        }
+      ]
+    },
+    {
+      // Host_ClearMemory - Also reset the QuakeC call depth and locals stack
+      "id": "clear_qc_stacks",
+      "pattern": [
+        "b9 ff 0f 00 00",
+        "48 3b c1",
+        "48 8b d3",
+        "48 0f 47 c1",
+        "48 8d 0d 3d 0e b1 00",
+        "40 88 3c 18",
+        "48 8b 05 32 0e b1 00",
+        "ff 90 60 01 00 00",
+        "48 8b 05 a5 3f b2 00",
+        "8b 0d ab 3f b2 00",
+        "48 8d 0c c8"
+      ],
+      "replacements": [
+        {
+          "index": 0,
+          "bytes": "89 3d cd 1b 4e 01 89 3d c3 f9 4d 01 48 8b d3"
+        }
+      ]
+    },
+    {
+      // CalcSurfaceExtents - Start mins/maxs at +-1e30 so far away texture coordinates don't fail with 'Bad surface extents'
+      "id": "surface_extents_range",
+      "pattern": [
+        "f3 0f 10 35 b4 c4 3f 00",
+        "0f 29 78 b8",
+        "f3 0f 10 3d 5c c3 3f 00",
+        "44 0f 29 40 a8"
+      ],
+      "replacements": [
+        {
+          "index": 4,
+          "bytes": "c0 c4 3f 00"
+        },
+        {
+          "index": 16,
+          "bytes": "8c c3 3f 00"
+        }
+      ]
+    },
+    {
+      // CalcSurfaceExtents - Store texturemins divided by 16 so they fit in 16 bits
+      "id": "texturemins_store",
+      "pattern": [
+        "0f b7 c3",
+        "f3 0f 59 c6",
+        "66 c1 e0 04",
+        "66 89 47 fc"
+      ],
+      "replacements": [
+        {
+          "index": 7,
+          "bytes": "0f 1f 40 00"
+        }
+      ]
+    },
+    {
+      // Mod_LoadFaces - Same for the fixed texturemins of liquids
+      "id": "texturemins_store_turb",
+      "pattern": [
+        "c7 43 08 00 40 00 40",
+        "c7 43 04 00 e0 00 e0"
+      ],
+      "replacements": [
+        {
+          "index": 10,
+          "bytes": "00 fe 00 fe"
+        }
+      ]
+    },
+    {
+      // R_BuildModelVertices - Multiply texturemins back by 16 for the lightmap coordinates
+      "id": "texturemins_lightmap",
+      "pattern": [
+        "43 0f bf 44 11 1c",
+        "66 0f 6e c0",
+        "0f 5b c0",
+        "f3 0f 5c f0",
+        "43 8b 44 11 24"
+      ],
+      "replacements": [
+        {
+          "index": 6,
+          "bytes": "f7 d8 43 03 44 11 24 c1 e0 04 66 0f 6e c0 0f 5b c0 f3 0f 58 f0 66 0f 1f 84 00 00 00 00 00"
+        },
+        {
+          "index": 114,
+          "bytes": "f7 d8 43 03 44 11 28 c1 e0 04 66 0f 6e c0 0f 5b c0 f3 0f 58 d0 66 0f 1f 84 00 00 00 00 00"
+        }
+      ]
+    },
+    {
+      // RecursiveLightPoint - Multiply texturemins back by 16
+      "id": "texturemins_lightpoint",
+      "pattern": [
+        "f3 44 0f 2c ca",
+        "45 3b cb",
+        "7c 34",
+        "44 0f bf 52 1e"
+      ],
+      "replacements": [
+        {
+          "index": 5,
+          "bytes": "41 c1 e3 04 45 2b cb 44 0f bf 52 1e f3 0f 59 cc f3 0f 58 cb f3 0f 58 48 1c f3 0f 2c c9 41 c1 e2 04 41 2b ca 0f bf 72 20 44 3b ce 77 0c 44 0f bf 5a 22 66 90 41 3b cb 76 34"
+        }
+      ]
     }
   ],
   "variants": [
     {
       "id": "default",
       "name": "Default",
-      "patches": [ "skin_height_limit", "cap_strip", "cap_fan", "skin_range_spam", "demo_fail_stop_loop", "nextdemo_silent_empty", "parse_token_limit" ]
+      "patches": [ "skin_height_limit", "cap_strip", "cap_fan", "skin_range_spam", "demo_fail_stop_loop", "nextdemo_silent_empty", "parse_token_limit", "drop_client_cleared_server", "clear_qc_stacks", "surface_extents_range", "texturemins_store", "texturemins_store_turb", "texturemins_lightmap", "texturemins_lightpoint" ]
     }
   ]
 }
